@@ -346,14 +346,12 @@ void fat_utime(fat_file file, fat_file parent, const struct utimbuf *buf) {
 /********************* DIRECTORY FUNCTIONS *********************/
 
 void fat_file_dentry_add_child(fat_file parent, fat_file child) {
-    u32 nentries = parent->dir.nentries;
-    int error = write_dir_entry(parent, child);
-    if (error != 0) {
-        return;
-    }
     DEBUG("Adding child \"%s\" to \"%s\" in position %u", child->name,
           parent->filepath, parent->dir.nentries);
-    child->pos_in_parent = nentries;
+    // FIXME this would be more efficient if we used the first free slot on the
+    // cluster.
+    child->pos_in_parent = parent->dir.nentries;
+    write_dir_entry(parent, child);
     parent->dir.nentries++;
 }
 
@@ -385,6 +383,9 @@ static void parse_dir_entries_in_cluster(u8 *buffer, fat_dir_entry end_ptr,
     u32 dir_entries_processed = 0;
     for (disk_dentry_ptr = (fat_dir_entry)buffer; disk_dentry_ptr <= end_ptr;
          disk_dentry_ptr++, dir_entries_processed++) {
+
+        dir->dir.nentries = dir_entries_processed;
+
         if (is_end_of_directory(disk_dentry_ptr)) {
             dir->children_read = 1;
             break;
@@ -397,7 +398,6 @@ static void parse_dir_entries_in_cluster(u8 *buffer, fat_dir_entry end_ptr,
         fat_file child = init_file_from_dentry(new_entry, dir);
         (*elems) = g_list_append((*elems), child);
     }
-    dir->dir.nentries = dir_entries_processed;
 }
 
 GList *fat_file_read_children(fat_file dir) {
@@ -450,7 +450,7 @@ ssize_t fat_file_pread(fat_file file, void *buf, size_t size, off_t offset,
     ssize_t bytes_read = 0, bytes_remaining = size, bytes_to_read_cluster = 0;
     u32 cluster =
         fat_table_seek_cluster(file->table, file->start_cluster, offset);
-    if (errno != 0) {
+    if (cluster == 0) {
         return 0;
     }
 

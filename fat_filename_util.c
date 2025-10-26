@@ -108,28 +108,32 @@ void build_filename(const u8 *src_name_p, const u8 *src_extension_p,
 }
 
 void filename_from_path(char *src_name_p, u8 *base, u8 *extension) {
-    unsigned name_len = filename_len(src_name_p, 8);
-    if (name_len == 0) { // Empty filename
-        *base = '\0';
-        *extension = '\0';
-        return;
-    }
-    int i = 0, j = 0;
-    char *dot_pos = strrchr(src_name_p, '.');
-    do {
-        base[i] = src_name_p[i];
-        i++;
-    } while (i < name_len && (src_name_p + i) != dot_pos);
-    if (dot_pos != NULL && i < name_len) { // There is an extension to copy
-        i++;                               // Skip dot position
-        while (src_name_p[i] != ' ' && src_name_p[i] != '\0') {
-            extension[j] = src_name_p[i];
-            i++;
-            j++;
-        }
-    }            // else: no dot => empty extension
-    if (j < 3) { // extension was too short, fill with end of string
-        extension[j + 1] = '\0';
+    // Clear base and extension buffers
+    memset(base, ' ', 8);
+    memset(extension, ' ', 3);
+
+    // Find last dot in src_name_p.
+    // The variable dot is pointing to the position next to the char '.'
+    // If there is no '.', dot == NULL
+    char *dot = strrchr(src_name_p, '.');
+
+    size_t name_len = 0;
+    size_t ext_len = 0;
+
+    if (dot) {
+        // Compute extension length (up to 3)
+        ext_len = strlen(dot + 1);
+        if (ext_len > 3) ext_len = 3;
+        memcpy(extension, dot + 1, ext_len);
+        // Compute base length
+        name_len = dot - src_name_p;
+        if (name_len > 8) name_len = 8;
+        memcpy(base, src_name_p, name_len);
+    } else {
+        // No dot, all goes to base
+        name_len = strlen(src_name_p);
+        if (name_len > 8) name_len = 8;
+        memcpy(base, src_name_p, name_len);
     }
 }
 

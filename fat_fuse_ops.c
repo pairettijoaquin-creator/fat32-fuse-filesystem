@@ -74,7 +74,6 @@ fat_volume fat_fuse_init(fat_volume vol) {
     // Load the content of / to the tree
     fat_tree_node root_dir_node = fat_tree_node_search(vol->file_tree, "/");
     fat_fuse_load_directory_children(vol, root_dir_node);
-    fat_tree_print_preorder(vol->file_tree);
 
     return vol;
 }
@@ -210,7 +209,8 @@ int fat_fuse_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
     while (*child != NULL) {
         error = (*filler)(buf, (*child)->name, NULL, 0);
         if (error != 0) {
-            return -errno;
+            DEBUG("Error in readdir: %s\n", dir->filepath);
+            break;
         }
         child++;
     }
@@ -234,6 +234,7 @@ int fat_fuse_read(const char *path, char *buf, size_t size, off_t offset,
 /* Write data from a file */
 int fat_fuse_write(const char *path, const char *buf, size_t size, off_t offset,
                    struct fuse_file_info *fi) {
+    int bytes_written;
     fat_tree_node file_node = (fat_tree_node)fi->fh;
     fat_file file = fat_tree_get_file(file_node);
     fat_file parent = fat_tree_get_parent(file_node);
@@ -243,7 +244,8 @@ int fat_fuse_write(const char *path, const char *buf, size_t size, off_t offset,
     if (offset > file->dentry->file_size)
         return -EOVERFLOW;
 
-    return fat_file_pwrite(file, buf, size, offset, parent);
+    bytes_written = fat_file_pwrite(file, buf, size, offset, parent);
+    return bytes_written;
 }
 
 /* Close a file */
@@ -313,7 +315,7 @@ int fat_fuse_mknod(const char *path, mode_t mode, dev_t dev) {
         return -errno;
     }
     new_file = fat_file_init(vol->table, false, strdup(path));
-    if (errno < 0) {
+    if (new_file == NULL) {
         return -errno;
     }
     // insert to directory tree representation

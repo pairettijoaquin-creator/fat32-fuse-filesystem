@@ -125,7 +125,6 @@ END_TEST
 START_TEST(test_delete_leaf) {
     char *test_elems_no4[6] = {"5", "3", "2", "1", "6", "7"};
     tree = add_test_elems(tree);
-    // tree_print_preorder(tree);
     tree = h_tree_delete(tree, "4", (data_cmp_fn)strcmp, free);
     fail_unless(h_tree_size(tree) == 6);
     compare_preorder_list(tree, test_elems_no4);
@@ -146,7 +145,6 @@ END_TEST
 START_TEST(test_delete_root) {
     char *test_elems_no5[6] = {"6", "3", "2", "1", "4", "7"};
     tree = add_test_elems(tree);
-    // tree_print_preorder(tree);
     tree = h_tree_delete(tree, "5", (data_cmp_fn)strcmp, free);
     fail_unless(h_tree_size(tree) == 6);
     compare_preorder_list(tree, test_elems_no5);
