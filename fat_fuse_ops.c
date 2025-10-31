@@ -75,6 +75,11 @@ fat_volume fat_fuse_init(fat_volume vol) {
     fat_tree_node root_dir_node = fat_tree_node_search(vol->file_tree, "/");
     fat_fuse_load_directory_children(vol, root_dir_node);
 
+    // creo el archivo de logs
+    if (bb_create_log_files(vol) != 0) {
+        fat_error("Warning: Failed to create log file");
+    }
+
     return vol;
 }
 
