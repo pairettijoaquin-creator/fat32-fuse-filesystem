@@ -26,26 +26,42 @@
 #define LOG_MESSAGE_SIZE 100
 #define DATE_MESSAGE_SIZE 30
 
-// static void now_to_str(char *buf) {
-//     time_t now = time(NULL);
-//     struct tm *timeinfo;
-//     timeinfo = localtime(&now);
+static void now_to_str(char *buf) {
+    time_t now = time(NULL);
+    struct tm *timeinfo;
+    timeinfo = localtime(&now);
 
-//     strftime(buf, DATE_MESSAGE_SIZE, "%d-%m-%Y %H:%M", timeinfo);
-// }
+    strftime(buf, DATE_MESSAGE_SIZE, "%d-%m-%Y %H:%M", timeinfo);
+}
 
-// static void fat_fuse_log_activity(char *operation_type, fat_file file) {
+void fat_fuse_log_activity(const char *operation_type, fat_file target_file) {
+    char buf[LOG_MESSAGE_SIZE] = "";
+    now_to_str(buf);
+    strcat(buf, "\t");
+    //strcat(buf, getlogin());
+    //strcat(buf, "\t");
+    strcat(buf, file->filepath);
+    strcat(buf, "\t");
+    strcat(buf, operation_type);
+    strcat(buf, "\n");
+    
+    fat_volume vol = get_fat_volume();
+    // traigo la info de los clusters del nodo /fs.log
+    fat_file log_file = fat_tree_get_file(
+        fat_tree_node_search(vol->file_tree, "/fs.log")
+    );
 
-//     char buf[LOG_MESSAGE_SIZE] = "";
-//     now_to_str(buf);
-//     strcat(buf, "\t");
-//     strcat(buf, getlogin());
-//     strcat(buf, "\t");
-//     strcat(buf, file->filepath);
-//     strcat(buf, "\t");
-//     strcat(buf, operation_type);
-//     strcat(buf, "\n");
-// }
+    // si no ponemos el directorio padre como último campo, el programa no anda
+    fat_tree_node root_node = fat_tree_node_search(vol->file_tree, "/");
+    fat_file root_dir = fat_tree_get_file(root_node);
+
+    off_t off = log_file->dentry->file_size;
+
+    fat_file_pwrite(log_file, buf, strlen(buf), off, root_dir);
+}
+
+
+
 
 /* Loads directory children from the volume into in-memory tree.
  * Calls function fat_file_read_children which returns
@@ -75,11 +91,9 @@ fat_volume fat_fuse_init(fat_volume vol) {
     fat_tree_node root_dir_node = fat_tree_node_search(vol->file_tree, "/");
     fat_fuse_load_directory_children(vol, root_dir_node);
 
-    // creo el archivo de logs
-    if (bb_create_log_files(vol) != 0) {
-        fat_error("Warning: Failed to create log file");
-    }
-
+    //int rc = 
+    bb_create_log_file(vol);
+    //if (rc != 0) DEBUG("[bb] Error al crear fs.log: %d", rc);    
     return vol;
 }
 
@@ -146,7 +160,7 @@ int fat_fuse_getattr(const char *path, struct stat *stbuf) {
     return 0;
 }
 
-/* Open a file */
+/* Open a file, cat, echo, nano */
 int fat_fuse_open(const char *path, struct fuse_file_info *fi) {
     fat_volume vol;
     fat_tree_node file_node;
@@ -232,6 +246,8 @@ int fat_fuse_read(const char *path, char *buf, size_t size, off_t offset,
     fat_file parent = fat_tree_get_parent(file_node);
 
     bytes_read = fat_file_pread(file, buf, size, offset, parent);
+    
+    fat_fuse_log_activity("read", file);
 
     return bytes_read;
 }
@@ -250,6 +266,8 @@ int fat_fuse_write(const char *path, const char *buf, size_t size, off_t offset,
         return -EOVERFLOW;
 
     bytes_written = fat_file_pwrite(file, buf, size, offset, parent);
+    fat_fuse_log_activity("write", file);
+
     return bytes_written;
 }
 
