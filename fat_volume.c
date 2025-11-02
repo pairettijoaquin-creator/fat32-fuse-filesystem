@@ -274,7 +274,7 @@ static int map_fat(fat_volume vol, int fd, int mount_flags) {
         return -1;
     }
 
-    DEBUG("Mapping FAT into memory (%zu bytes at offset %lld)", fat_size_bytes,
+    DEBUG("Mapping FAT into memory (%zu bytes at offset %ld)", fat_size_bytes,
           fat_offset);
 
     prot = PROT_READ;

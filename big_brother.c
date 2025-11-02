@@ -20,41 +20,74 @@ int bb_is_log_dirpath(char *filepath) {
 
 // creacion de /fs.log siguiendo el patrón de fat_fuse_mknod
 int bb_create_log_files(fat_volume vol) {
-    errno = 0;
+
+    bb_init_log_dir(vol);
     
-    // verifico si ya existe log_file
-    fat_file existing_log = fat_tree_search(vol->file_tree, "/fs.log");
-    if (existing_log != NULL) {
-        return 0;
-    }
-    
-    // busco el nodo del directorio raíz (padre)
-    fat_tree_node root_node = fat_tree_node_search(vol->file_tree, "/");
-    if (root_node == NULL) {
-        fat_error("Root directory not found");
+    // busco el nodo del directorio padre
+    fat_tree_node parent_node = fat_tree_node_search(vol->file_tree, BB_DIRNAME);
+    if (parent_node == NULL) {
+        fat_error("Parent directory not found");
         errno = ENOENT;
         return -errno;
     }
-    
-    fat_file parent = fat_tree_get_file(root_node);
+
+    fat_file parent = fat_tree_get_file(parent_node);
     if (!fat_file_is_directory(parent)) {
-        fat_error("Root is not a directory");
+        fat_error("Parent is not a directory");
         errno = ENOTDIR;
         return -errno;
     }
     
     // creo el archivo con fat_file_init()
     // esto busca cluster libre, crea dentry y marca cluster como EOC
-    fat_file log_file = fat_file_init(vol->table, false, strdup("/fs.log"));
+    fat_file log_file = fat_file_init(vol->table, false, BB_LOG_FILE);
     if (log_file == NULL) {
         fat_error("Failed to create log file");
         return -errno;
     }
     
     // inserto /fs.log en el árbol
-    vol->file_tree = fat_tree_insert(vol->file_tree, root_node, log_file); 
+    vol->file_tree = fat_tree_insert(vol->file_tree, parent_node, log_file); 
     
     fat_file_dentry_add_child(parent, log_file);
 
     return 0;
 }
+
+ int bb_init_log_dir(fat_volume vol){
+    errno = 0;
+    
+    // verifico si ya existe el dir 
+    fat_file existing_bb_dir = fat_tree_search(vol->file_tree, BB_DIRNAME);
+    if (existing_bb_dir != NULL) {
+        return 0;
+    }
+
+    // busco el nodo del directorio root (padre)
+    fat_tree_node root_node = fat_tree_node_search(vol->file_tree, "/");
+    if (root_node == NULL) {
+        fat_error("Root directory not found");
+        errno = ENOENT;
+        return -errno;
+    }
+
+    fat_file parent = fat_tree_get_file(root_node);
+    if (!fat_file_is_directory(parent)) {
+        fat_error("Root is not a directory");
+        errno = ENOTDIR;
+        return -errno;
+    }
+
+    // creo el directorio
+    fat_file bb_dir = fat_file_init(vol->table, true, BB_DIRNAME);
+    if (bb_dir == NULL) {
+        fat_error("Failed to create bb dir");
+        return -errno;
+    }
+
+    vol->file_tree = fat_tree_insert(vol->file_tree, root_node, bb_dir); 
+    
+    fat_file_dentry_add_child(parent, bb_dir);
+
+    return 0;
+ }

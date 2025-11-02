@@ -34,12 +34,12 @@ static void now_to_str(char *buf) {
     strftime(buf, DATE_MESSAGE_SIZE, "%d-%m-%Y %H:%M", timeinfo);
 }
 
-void fat_fuse_log_activity(const char *operation_type, fat_file target_file) {
+void fat_fuse_log_activity(const char *operation_type, fat_file file) {
     char buf[LOG_MESSAGE_SIZE] = "";
     now_to_str(buf);
     strcat(buf, "\t");
-    //strcat(buf, getlogin());
-    //strcat(buf, "\t");
+    strcat(buf, getenv("USER"));
+    strcat(buf, "\t");
     strcat(buf, file->filepath);
     strcat(buf, "\t");
     strcat(buf, operation_type);
@@ -48,16 +48,25 @@ void fat_fuse_log_activity(const char *operation_type, fat_file target_file) {
     fat_volume vol = get_fat_volume();
     // traigo la info de los clusters del nodo /fs.log
     fat_file log_file = fat_tree_get_file(
-        fat_tree_node_search(vol->file_tree, "/fs.log")
+    fat_tree_node_search(vol->file_tree, BB_LOG_FILE)
     );
-
+    
     // si no ponemos el directorio padre como último campo, el programa no anda
     fat_tree_node root_node = fat_tree_node_search(vol->file_tree, "/");
+    fat_tree_node parent_node = fat_tree_node_search(vol->file_tree, BB_DIRNAME);
+
     fat_file root_dir = fat_tree_get_file(root_node);
+    fat_file parent_dir = fat_tree_get_file(parent_node);
 
     off_t off = log_file->dentry->file_size;
 
+    // si el directorio padre del log es null, se escribe desde root_dir, sino desde su directorio padre
+
+    if (parent_dir == NULL){
     fat_file_pwrite(log_file, buf, strlen(buf), off, root_dir);
+    } else {
+    fat_file_pwrite(log_file, buf, strlen(buf), off, parent_dir);
+    }
 }
 
 
@@ -92,7 +101,7 @@ fat_volume fat_fuse_init(fat_volume vol) {
     fat_fuse_load_directory_children(vol, root_dir_node);
 
     //int rc = 
-    bb_create_log_file(vol);
+    bb_create_log_files(vol);
     //if (rc != 0) DEBUG("[bb] Error al crear fs.log: %d", rc);    
     return vol;
 }
