@@ -57,4 +57,5 @@ fat-fuse
 .vscode
 
 # tests
-tests/*_runner
+tests/*_runnerbb_fs.img
+*.img
