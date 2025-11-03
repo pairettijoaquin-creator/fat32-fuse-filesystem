@@ -208,17 +208,17 @@ int fat_fuse_opendir(const char *path, struct fuse_file_info *fi) {
 }
 
 /* Add entries of a directory in @fi to @buf using @filler function. */
-int fat_fuse_readdir(const charpath, void buf, fuse_fill_dir_t filler,
-                     off_t offset, struct fuse_file_infofi) {
+int fat_fuse_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
+                     off_t offset, struct fuse_file_info *fi) {
     fat_volume vol = get_fat_volume();
     errno = 0;
     fat_tree_node dir_node = (fat_tree_node)fi->fh;
     fat_file dir = fat_tree_get_file(dir_node);
-    fat_file children = NULL,child = NULL;
+    fat_file *children = NULL, *child = NULL;
     int error = 0;
 
     // Insert first two filenames (. and ..)
-    if ((filler)(buf, ".", NULL, 0) || (filler)(buf, "..", NULL, 0)) {
+    if ((*filler)(buf, ".", NULL, 0) || (*filler)(buf, "..", NULL, 0)) {
         return -errno;
     }
     if (!fat_file_is_directory(dir)) {
@@ -234,13 +234,18 @@ int fat_fuse_readdir(const charpath, void buf, fuse_fill_dir_t filler,
 
     children = fat_tree_flatten_h_children(dir_node);
     child = children;
-    while (child != NULL) {
+    while (*child != NULL) {
 
         // 1) Ocultar el log del listado:
         const char *name = (*child)->name;
         const char *path = (*child)->filepath;
 
-        if ( (name && strcmp(name, "/fs.log") == 0) || (path && strcmp(path, "/fs.log") == 0) ) {
+        if ( (name && strcmp(name, BB_LOG_FILE) == 0) || (path && strcmp(path, BB_LOG_FILE) == 0) ) {
+        child++;
+        continue;          // <- NO lo agrego a la lista para ls
+        }
+
+        if ( (name && strcmp(name, BB_DIRNAME) == 0) || (path && strcmp(path, BB_DIRNAME) == 0) ) {
         child++;
         continue;          // <- NO lo agrego a la lista para ls
         }
@@ -254,7 +259,6 @@ int fat_fuse_readdir(const charpath, void buf, fuse_fill_dir_t filler,
     }
     return 0;
 }
-
 /* Read data from a file */
 int fat_fuse_read(const char *path, char *buf, size_t size, off_t offset,
                   struct fuse_file_info *fi) {
