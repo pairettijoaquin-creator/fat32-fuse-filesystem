@@ -526,6 +526,36 @@ void fat_file_truncate(fat_file file, off_t offset, fat_file parent) {
     write_dir_entry(parent, file);
 }
 
+void fat_file_delete(fat_file file, fat_file parent) {
+    u32 cluster = 0, next_cluster = 0;
+
+    // si el archivo esta vacio o no tiene clusters, solo marcar dentry
+    if (file->dentry->file_size == 0 ||
+        !fat_table_is_valid_cluster_number(file->table, file->start_cluster)) {
+        file->dentry->base_name[0] = FILE_FOR_DELETION;
+        file->dentry->file_size = 0;
+        write_dir_entry(parent, file);
+        return;
+    }
+
+    cluster = file->start_cluster;
+    // se liberan todos los clusters
+    while (fat_table_cluster_is_valid(cluster)) {
+        next_cluster = fat_table_get_next_cluster(file->table, cluster);
+        int error =
+            fat_table_set_next_cluster(file->table, cluster, FAT_CLUSTER_FREE);
+        if (error != 0) {
+            return;
+        }
+        cluster = next_cluster;
+    }
+
+    // se actualiza la entrada del directorio
+    file->dentry->base_name[0] = FILE_FOR_DELETION;
+    file->dentry->file_size = 0;
+    write_dir_entry(parent, file); // guardo en el disco
+}
+
 /* Returns the next cluster in the file, or adds a new one if EOC is reach.
  * Returns 0 if no free cluster can be found, or the FAT table can't be written
  * FIXME this could be a fat_table operation.
