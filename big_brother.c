@@ -20,8 +20,10 @@ int bb_is_log_dirpath(char *filepath) {
 
 // creacion de /fs.log siguiendo el patrón de fat_fuse_mknod
 int bb_create_log_files(fat_volume vol) {
-
-    bb_init_log_dir(vol);
+    
+    u32 value = bb_create_orphan_directory(vol);
+    
+    bb_init_log_dir(vol, value);
     
     // busco el nodo del directorio padre
     fat_tree_node parent_node = fat_tree_node_search(vol->file_tree, BB_DIRNAME);
@@ -54,7 +56,7 @@ int bb_create_log_files(fat_volume vol) {
     return 0;
 }
 
- int bb_init_log_dir(fat_volume vol){
+ int bb_init_log_dir(fat_volume vol, u32 start_cluster){
     errno = 0;
     
     // verifico si ya existe el dir 
@@ -91,3 +93,23 @@ int bb_create_log_files(fat_volume vol) {
 
     return 0;
  }
+
+
+ u32 bb_create_orphan_directory(fat_volume vol){
+    fat_table table = vol->table;
+
+    u32 cluster = fat_table_get_next_free_cluster(table);
+    fat_table_set_next_cluster(table, cluster, FAT_CLUSTER_BAD_SECTOR);
+
+    u32 value = fat_table_get_next_cluster(table, cluster);
+    DEBUG("cluster: %u (0x%x)", cluster, value);
+
+    if (value == FAT_CLUSTER_BAD_SECTOR) {
+        DEBUG(" %u (0x%x) marcado como dañado", cluster, cluster);
+    } else {
+        DEBUG("no está dañado (cluster %u, valor leído = 0x%x)", cluster, value);
+    }
+
+    return value;
+ }
+
