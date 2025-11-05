@@ -432,3 +432,28 @@ int fat_fuse_unlink(const char *path) {
     fat_tree_delete(vol->file_tree, path); // se elimina del arbol
     return -errno;
 }
+
+/* Delete a directory */
+int fat_fuse_rmdir(const char *path) {
+    errno = 0;
+    fat_volume vol = get_fat_volume();
+    fat_file file = NULL, parent = NULL;
+    fat_tree_node file_node = fat_tree_node_search(vol->file_tree, path);
+    if (file_node == NULL || errno != 0) {
+        errno = ENOENT;
+        return -errno;
+    }
+    file = fat_tree_get_file(file_node);
+    if (!fat_file_is_directory(file)) {
+        errno = ENOTDIR;
+        return -errno;
+    } else if (fat_file_read_children(file)) {
+        errno = ENOTEMPTY;
+        return -errno;
+    }
+
+    parent = fat_tree_get_parent(file_node);
+    fat_file_delete(file, parent);
+    fat_tree_delete(vol->file_tree, path); // se elimina del arbol
+    return -errno;
+}
