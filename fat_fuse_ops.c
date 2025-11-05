@@ -101,7 +101,7 @@ fat_volume fat_fuse_init(fat_volume vol) {
     fat_fuse_load_directory_children(vol, root_dir_node);
 
     //int rc = 
-    bb_create_log_files(vol);
+    bb_init_log_dir(vol);
     //if (rc != 0) DEBUG("[bb] Error al crear fs.log: %d", rc);    
     return vol;
 }

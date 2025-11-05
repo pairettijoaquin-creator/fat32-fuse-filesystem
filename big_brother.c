@@ -4,6 +4,7 @@
 #include "fat_util.h"
 #include <stdio.h>
 #include <string.h>
+#include <gmodule.h>
 
 int bb_is_log_file_dentry(fat_dir_entry dir_entry) {
     return strncmp(LOG_FILE_BASENAME, (char *)(dir_entry->base_name), 2) == 0 &&
@@ -19,11 +20,9 @@ int bb_is_log_dirpath(char *filepath) {
 }
 
 // creacion de /fs.log siguiendo el patrón de fat_fuse_mknod
-int bb_create_log_files(fat_volume vol) {
-    
-    u32 value = bb_create_orphan_directory(vol);
-    
-    bb_init_log_dir(vol, value);
+int bb_create_new_log_files(fat_volume vol) {
+
+    bb_init_log_dir(vol);
     
     // busco el nodo del directorio padre
     fat_tree_node parent_node = fat_tree_node_search(vol->file_tree, BB_DIRNAME);
@@ -56,67 +55,82 @@ int bb_create_log_files(fat_volume vol) {
     return 0;
 }
 
- int bb_init_log_dir(fat_volume vol, u32 start_cluster){
-    errno = 0;
-    
-    // verifico si ya existe el dir 
-    fat_file existing_bb_dir = fat_tree_search(vol->file_tree, BB_DIRNAME);
-    if (existing_bb_dir != NULL) {
-        return 0;
+u32 search_bb_orphan_dir_cluster(fat_volume vol) {
+    const u32 MAX_SCAN = 10000;
+    for (u32 c = 3; c < MAX_SCAN; ++c) {
+        if (!fat_table_cluster_is_bad_sector(c)) continue;
+        if (bb_verify_orphan_directory(vol, c)) {
+            return c;
+        }
     }
+    return 0;
+}
 
-    // busco el nodo del directorio root (padre)
-    fat_tree_node root_node = fat_tree_node_search(vol->file_tree, "/");
-    if (root_node == NULL) {
-        fat_error("Root directory not found");
-        errno = ENOENT;
-        return -errno;
+bool bb_verify_orphan_directory(fat_volume vol, u32 cluster) {
+    fat_file tmp_dir = fat_file_init_orphan_dir(".bb_orphan", vol->table, cluster);
+    if (!tmp_dir) return false;
+
+    GList *list = fat_file_read_children(tmp_dir);
+    for (GList *aux = list; aux != NULL; aux = aux->next) {
+        fat_dir_entry *entry = aux->data;
+        
+        if (bb_is_log_file_dentry(*entry)) {
+            return true;
+        }
     }
+    fat_file_destroy(tmp_dir);
 
-    fat_file parent = fat_tree_get_file(root_node);
-    if (!fat_file_is_directory(parent)) {
-        fat_error("Root is not a directory");
-        errno = ENOTDIR;
-        return -errno;
-    }
+    return false;
+}
 
-    // creo el directorio
-    fat_file bb_dir = fat_file_init(vol->table, true, BB_DIRNAME);
-    if (bb_dir == NULL) {
-        fat_error("Failed to create bb dir");
-        return -errno;
-    }
+int bb_create_orphan_directory(fat_volume vol, u32 *out_cluster) {
+    //  Pedir un cluster libre
+    u32 cluster = fat_table_get_next_free_cluster(vol->table);
 
-    vol->file_tree = fat_tree_insert(vol->file_tree, root_node, bb_dir); 
-    
-    fat_file_dentry_add_child(parent, bb_dir);
+    //  Marcarlo como "bad sector"
+    fat_table_set_next_cluster(vol->table, cluster, FAT_CLUSTER_BAD_SECTOR);
+
+    //  Escribir el directorio bb y el fs.log dentro de ese cluster
+    bb_create_bb_directory_in_cluster(vol, cluster);
+
+    *out_cluster = cluster;
+    return 0;
+}
+
+int bb_create_bb_directory_in_cluster(fat_volume vol, u32 cluster) {
+
+    // Construir el fat_file del directorio huérfano en ese cluster
+    // dir /bb con dentr fs.log
+    fat_file bb_dir = fat_file_init_orphan_dir(BB_DIRNAME, vol->table, cluster);
+
+    // Crear el archivo fs.log
+    fat_file log_file = fat_file_init(vol->table, false, strdup("/fs.log"));
+
+    // meter fs.log en bb 
+    fat_file_dentry_add_child(bb_dir, log_file);
 
     return 0;
- }
+}
 
+int bb_init_log_dir(fat_volume vol) {
+    // Busco cluster huérfano
+    u32 bb_cluster = search_bb_orphan_dir_cluster(vol);
 
- u32 bb_create_orphan_directory(fat_volume vol){
-    fat_table table = vol->table;
-
-    u32 cluster = fat_table_get_next_free_cluster(table);
-    fat_table_set_next_cluster(table, cluster, FAT_CLUSTER_BAD_SECTOR);
-
-    u32 value = fat_table_get_next_cluster(table, cluster);
-    DEBUG("cluster: %u (0x%x)", cluster, value);
-
-    if (value == FAT_CLUSTER_BAD_SECTOR) {
-        DEBUG(" %u (0x%x) marcado como dañado", cluster, cluster);
-    } else {
-        DEBUG("no está dañado (cluster %u, valor leído = 0x%x)", cluster, value);
+    // Si no existe, crearlo
+    if (!bb_cluster) {
+        bb_create_orphan_directory(vol, &bb_cluster);
     }
 
-    return value;
- }
+    // Integrar 
+    fat_tree_node root = fat_tree_node_search(vol->file_tree, "/");
 
-u32 search_bb_orphan_dir_cluster(fat_volume vol) {
-    for (u32 i = 0; i < 10000; i++) {
-        if (fat_table_cluster_is_bad_sector(i))
-            return i;
-    }
-    return 0; // No encontrado
+    // fat file de /bb que APUNTA al cluster huérfano
+    fat_file bb_dir = fat_file_init_orphan_dir(BB_DIRNAME, vol->table, bb_cluster);
+
+    // Insertar /bb en el file_tree
+    vol->file_tree = fat_tree_insert(vol->file_tree, root, bb_dir);
+
+    fat_file_dentry_add_child(fat_tree_get_file(root), bb_dir);
+
+    return 0;
 }
