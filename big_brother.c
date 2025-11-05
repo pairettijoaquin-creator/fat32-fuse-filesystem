@@ -113,3 +113,10 @@ int bb_create_log_files(fat_volume vol) {
     return value;
  }
 
+u32 search_bb_orphan_dir_cluster(fat_volume vol) {
+    for (u32 i = 0; i < 10000; i++) {
+        if (fat_table_cluster_is_bad_sector(i))
+            return i;
+    }
+    return 0; // No encontrado
+}
