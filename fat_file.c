@@ -474,7 +474,10 @@ ssize_t fat_file_pread(fat_file file, void *buf, size_t size, off_t offset,
         cluster = fat_table_get_next_cluster(file->table, cluster);
     }
     fill_dentry_time_now(file->dentry, false, false);
-    write_dir_entry(parent, file);
+    if (parent && file && file->dentry && parent->table) {
+        fill_dentry_time_now(file->dentry, false, false);
+        write_dir_entry(parent, file);
+    }
     return size - bytes_remaining;
 }
 

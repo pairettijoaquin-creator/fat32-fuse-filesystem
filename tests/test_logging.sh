@@ -5,7 +5,7 @@
 
 MOUNTING_POINT=${1:-mnt}
 IMAGE=${2:-../resources/bb_fs.img}
-LOG_FILE=fs.log
+LOG_FILE=/bb/fs.log
 
 make clean
 make
@@ -84,7 +84,7 @@ else
 fi
 
 TEST_DESCRIPTION="Logging READ operations"
-$(head ${MOUNTING_POINT}/1984.TXT)
+head ${MOUNTING_POINT}/1984.TXT
 file_count=$(grep "1984.TXT" ${MOUNTING_POINT}/${LOG_FILE} | wc -l)
 if [ $file_count -ge 1 ]
 then
@@ -139,6 +139,6 @@ fi
 
 echo "---- TEST: All test TEST PASSED"
 
-# rm ./$(basename $IMAGE)
+rm ./$(basename $IMAGE)
 
 clean_and_exit 0

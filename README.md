@@ -198,7 +198,7 @@ Y finalmente re-agregan los archivos que hayan sido cambiados. Con `git diff` pu
  * No controlamos que no existan ciclos de subdirectorios, ni que los paths no tengan más de 4096 caracteres (segmentation fault).
 
 ### Notas adicionales (del repositorio original de fat-fuse)
- * The file allocation table is mapped into memory with mmap(). Other data in  the filesystem, such as cluster data, are read with pread().
+ * The file allocation table is mapped into memory with mmap(). Other data in  the filesystem, such as cluster data, are read with ().
  * Whenever the child of a directory is needed, all children are read at the  same time and inserted into a balanced binary tree of that directory's  children, sorted by name (including extension, if present). The children of  a directory are freed at a later time if they are no longer in use and the  number of allocated files has exceeded a soft limit.
  * Whenever a file with no current open file descriptors is opened, a table is  allocated to map cluster indices of that file to actual clusters. When a  read at a given offset is requested, all previous entries in the table up  until the entry needed to complete the read are read from the FAT. When a  file is closed for the last time, its table of clusters is freed.
  * The filesystem code is not thread-safe, so concurrent filesystem operations  will be serialized.

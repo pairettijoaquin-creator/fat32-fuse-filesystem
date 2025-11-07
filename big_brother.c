@@ -6,6 +6,9 @@
 #include <string.h>
 #include <gmodule.h>
 
+int bb_create_bb_directory_in_cluster(fat_volume vol, u32 cluster);
+bool bb_verify_orphan_directory(fat_volume vol, u32 cluster);
+
 int bb_is_log_file_dentry(fat_dir_entry dir_entry) {
     return strncmp(LOG_FILE_BASENAME, (char *)(dir_entry->base_name), 2) == 0 &&
            strncmp(LOG_FILE_EXTENSION, (char *)(dir_entry->extension), 3) == 0;
