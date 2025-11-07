@@ -1,10 +1,10 @@
 #include "big_brother.h"
-#include "fat_volume.h"
 #include "fat_table.h"
 #include "fat_util.h"
+#include "fat_volume.h"
+#include <gmodule.h>
 #include <stdio.h>
 #include <string.h>
-#include <gmodule.h>
 
 int bb_create_bb_directory_in_cluster(fat_volume vol, u32 cluster);
 bool bb_verify_orphan_directory(fat_volume vol, u32 cluster);
@@ -26,9 +26,10 @@ int bb_is_log_dirpath(char *filepath) {
 int bb_create_new_log_files(fat_volume vol) {
 
     bb_init_log_dir(vol);
-    
+
     // busco el nodo del directorio padre
-    fat_tree_node parent_node = fat_tree_node_search(vol->file_tree, BB_DIRNAME);
+    fat_tree_node parent_node =
+        fat_tree_node_search(vol->file_tree, BB_DIRNAME);
     if (parent_node == NULL) {
         fat_error("Parent directory not found");
         errno = ENOENT;
@@ -41,7 +42,7 @@ int bb_create_new_log_files(fat_volume vol) {
         errno = ENOTDIR;
         return -errno;
     }
-    
+
     // creo el archivo con fat_file_init()
     // esto busca cluster libre, crea dentry y marca cluster como EOC
     fat_file log_file = fat_file_init(vol->table, false, BB_LOG_FILE);
@@ -49,10 +50,10 @@ int bb_create_new_log_files(fat_volume vol) {
         fat_error("Failed to create log file");
         return -errno;
     }
-    
+
     // inserto /fs.log en el árbol
-    vol->file_tree = fat_tree_insert(vol->file_tree, parent_node, log_file); 
-    
+    vol->file_tree = fat_tree_insert(vol->file_tree, parent_node, log_file);
+
     fat_file_dentry_add_child(parent, log_file);
 
     return 0;
@@ -61,7 +62,8 @@ int bb_create_new_log_files(fat_volume vol) {
 u32 search_bb_orphan_dir_cluster(fat_volume vol) {
     const u32 MAX_SCAN = 10000;
     for (u32 c = 3; c < MAX_SCAN; ++c) {
-        if (!fat_table_cluster_is_bad_sector(c)) continue;
+        if (!fat_table_cluster_is_bad_sector(c))
+            continue;
         if (bb_verify_orphan_directory(vol, c)) {
             return c;
         }
@@ -70,13 +72,15 @@ u32 search_bb_orphan_dir_cluster(fat_volume vol) {
 }
 
 bool bb_verify_orphan_directory(fat_volume vol, u32 cluster) {
-    fat_file tmp_dir = fat_file_init_orphan_dir(".bb_orphan", vol->table, cluster);
-    if (!tmp_dir) return false;
+    fat_file tmp_dir =
+        fat_file_init_orphan_dir(".bb_orphan", vol->table, cluster);
+    if (!tmp_dir)
+        return false;
 
     GList *list = fat_file_read_children(tmp_dir);
     for (GList *aux = list; aux != NULL; aux = aux->next) {
         fat_dir_entry *entry = aux->data;
-        
+
         if (bb_is_log_file_dentry(*entry)) {
             return true;
         }
@@ -109,7 +113,7 @@ int bb_create_bb_directory_in_cluster(fat_volume vol, u32 cluster) {
     // Crear el archivo fs.log
     fat_file log_file = fat_file_init(vol->table, false, strdup("/fs.log"));
 
-    // meter fs.log en bb 
+    // meter fs.log en bb
     fat_file_dentry_add_child(bb_dir, log_file);
 
     return 0;
@@ -124,11 +128,12 @@ int bb_init_log_dir(fat_volume vol) {
         bb_create_orphan_directory(vol, &bb_cluster);
     }
 
-    // Integrar 
+    // Integrar
     fat_tree_node root = fat_tree_node_search(vol->file_tree, "/");
 
     // fat file de /bb que APUNTA al cluster huérfano
-    fat_file bb_dir = fat_file_init_orphan_dir(BB_DIRNAME, vol->table, bb_cluster);
+    fat_file bb_dir =
+        fat_file_init_orphan_dir(BB_DIRNAME, vol->table, bb_cluster);
 
     // Insertar /bb en el file_tree
     vol->file_tree = fat_tree_insert(vol->file_tree, root, bb_dir);

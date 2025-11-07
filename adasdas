@@ -1,0 +1,477 @@
+[1mdiff --git a/big_brother.c b/big_brother.c[m
+[1mindex 94c184b..55b52ec 100644[m
+[1m--- a/big_brother.c[m
+[1m+++ b/big_brother.c[m
+[36m@@ -1,10 +1,10 @@[m
+ #include "big_brother.h"[m
+[31m-#include "fat_volume.h"[m
+ #include "fat_table.h"[m
+ #include "fat_util.h"[m
+[32m+[m[32m#include "fat_volume.h"[m
+[32m+[m[32m#include <gmodule.h>[m
+ #include <stdio.h>[m
+ #include <string.h>[m
+[31m-#include <gmodule.h>[m
+ [m
+ int bb_create_bb_directory_in_cluster(fat_volume vol, u32 cluster);[m
+ bool bb_verify_orphan_directory(fat_volume vol, u32 cluster);[m
+[36m@@ -26,9 +26,10 @@[m [mint bb_is_log_dirpath(char *filepath) {[m
+ int bb_create_new_log_files(fat_volume vol) {[m
+ [m
+     bb_init_log_dir(vol);[m
+[31m-    [m
+[32m+[m
+     // busco el nodo del directorio padre[m
+[31m-    fat_tree_node parent_node = fat_tree_node_search(vol->file_tree, BB_DIRNAME);[m
+[32m+[m[32m    fat_tree_node parent_node =[m
+[32m+[m[32m        fat_tree_node_search(vol->file_tree, BB_DIRNAME);[m
+     if (parent_node == NULL) {[m
+         fat_error("Parent directory not found");[m
+         errno = ENOENT;[m
+[36m@@ -41,7 +42,7 @@[m [mint bb_create_new_log_files(fat_volume vol) {[m
+         errno = ENOTDIR;[m
+         return -errno;[m
+     }[m
+[31m-    [m
+[32m+[m
+     // creo el archivo con fat_file_init()[m
+     // esto busca cluster libre, crea dentry y marca cluster como EOC[m
+     fat_file log_file = fat_file_init(vol->table, false, BB_LOG_FILE);[m
+[36m@@ -49,10 +50,10 @@[m [mint bb_create_new_log_files(fat_volume vol) {[m
+         fat_error("Failed to create log file");[m
+         return -errno;[m
+     }[m
+[31m-    [m
+[32m+[m
+     // inserto /fs.log en el árbol[m
+[31m-    vol->file_tree = fat_tree_insert(vol->file_tree, parent_node, log_file); [m
+[31m-    [m
+[32m+[m[32m    vol->file_tree = fat_tree_insert(vol->file_tree, parent_node, log_file);[m
+[32m+[m
+     fat_file_dentry_add_child(parent, log_file);[m
+ [m
+     return 0;[m
+[36m@@ -61,7 +62,8 @@[m [mint bb_create_new_log_files(fat_volume vol) {[m
+ u32 search_bb_orphan_dir_cluster(fat_volume vol) {[m
+     const u32 MAX_SCAN = 10000;[m
+     for (u32 c = 3; c < MAX_SCAN; ++c) {[m
+[31m-        if (!fat_table_cluster_is_bad_sector(c)) continue;[m
+[32m+[m[32m        if (!fat_table_cluster_is_bad_sector(c))[m
+[32m+[m[32m            continue;[m
+         if (bb_verify_orphan_directory(vol, c)) {[m
+             return c;[m
+         }[m
+[36m@@ -70,13 +72,15 @@[m [mu32 search_bb_orphan_dir_cluster(fat_volume vol) {[m
+ }[m
+ [m
+ bool bb_verify_orphan_directory(fat_volume vol, u32 cluster) {[m
+[31m-    fat_file tmp_dir = fat_file_init_orphan_dir(".bb_orphan", vol->table, cluster);[m
+[31m-    if (!tmp_dir) return false;[m
+[32m+[m[32m    fat_file tmp_dir =[m
+[32m+[m[32m        fat_file_init_orphan_dir(".bb_orphan", vol->table, cluster);[m
+[32m+[m[32m    if (!tmp_dir)[m
+[32m+[m[32m        return false;[m
+ [m
+     GList *list = fat_file_read_children(tmp_dir);[m
+     for (GList *aux = list; aux != NULL; aux = aux->next) {[m
+         fat_dir_entry *entry = aux->data;[m
+[31m-        [m
+[32m+[m
+         if (bb_is_log_file_dentry(*entry)) {[m
+             return true;[m
+         }[m
+[36m@@ -109,7 +113,7 @@[m [mint bb_create_bb_directory_in_cluster(fat_volume vol, u32 cluster) {[m
+     // Crear el archivo fs.log[m
+     fat_file log_file = fat_file_init(vol->table, false, strdup("/fs.log"));[m
+ [m
+[31m-    // meter fs.log en bb [m
+[32m+[m[32m    // meter fs.log en bb[m
+     fat_file_dentry_add_child(bb_dir, log_file);[m
+ [m
+     return 0;[m
+[36m@@ -124,11 +128,12 @@[m [mint bb_init_log_dir(fat_volume vol) {[m
+         bb_create_orphan_directory(vol, &bb_cluster);[m
+     }[m
+ [m
+[31m-    // Integrar [m
+[32m+[m[32m    // Integrar[m
+     fat_tree_node root = fat_tree_node_search(vol->file_tree, "/");[m
+ [m
+     // fat file de /bb que APUNTA al cluster huérfano[m
+[31m-    fat_file bb_dir = fat_file_init_orphan_dir(BB_DIRNAME, vol->table, bb_cluster);[m
+[32m+[m[32m    fat_file bb_dir =[m
+[32m+[m[32m        fat_file_init_orphan_dir(BB_DIRNAME, vol->table, bb_cluster);[m
+ [m
+     // Insertar /bb en el file_tree[m
+     vol->file_tree = fat_tree_insert(vol->file_tree, root, bb_dir);[m
+[1mdiff --git a/fat_file.c b/fat_file.c[m
+[1mindex 5fe400f..b265df0 100644[m
+[1m--- a/fat_file.c[m
+[1m+++ b/fat_file.c[m
+[36m@@ -14,13 +14,11 @@[m
+ #include <time.h>[m
+ #include <unistd.h>[m
+ [m
+[31m-[m
+ #include "fat_file.h"[m
+ #include "fat_filename_util.h"[m
+ #include "fat_table.h"[m
+ #include "fat_util.h"[m
+ [m
+[31m-[m
+ /* Logging function to print a directory entry. Commented to avoid unused[m
+  * function error.[m
+  */[m
+[36m@@ -119,7 +117,8 @@[m [mstatic fat_file fat_file_init_empty(bool is_dir, char *filepath) {[m
+     return new_file;[m
+ }[m
+ [m
+[31m-fat_file fat_file_init_orphan_dir(char *name, fat_table table, u32 start_cluster) {[m
+[32m+[m[32mfat_file fat_file_init_orphan_dir(char *name, fat_table table,[m
+[32m+[m[32m                                  u32 start_cluster) {[m
+     fat_dir_entry orphan_entry =[m
+         fat_file_init_direntry(true, strdup(name), start_cluster);[m
+     if (orphan_entry == NULL) {[m
+[36m@@ -233,8 +232,8 @@[m [mfat_file fat_file_init(fat_table table, bool is_dir, char *filepath) {[m
+                    (char *)&(new_file->name));[m
+     new_file->start_cluster = file_start_cluster(new_file->dentry);[m
+ [m
+[31m-    int error = fat_table_set_next_cluster([m
+[31m-        table, start_cluster, FAT_CLUSTER_END_OF_CHAIN_MAX);[m
+[32m+[m[32m    int error = fat_table_set_next_cluster(table, start_cluster,[m
+[32m+[m[32m                                           FAT_CLUSTER_END_OF_CHAIN_MAX);[m
+     if (error != 0) {[m
+         fat_file_destroy(new_file);[m
+         return NULL;[m
+[36m@@ -318,10 +317,12 @@[m [mstatic int write_dir_entry(fat_file parent, fat_file file) {[m
+         DEBUG("The parent directory is full.");[m
+         return -1;[m
+     }[m
+[31m-    DEBUG("Writting dentry on directory %s, entry %u", parent->name, file->pos_in_parent);[m
+[32m+[m[32m    DEBUG("Writting dentry on directory %s, entry %u", parent->name,[m
+[32m+[m[32m          file->pos_in_parent);[m
+ [m
+     // Calculate the position of the file's directory entry[m
+[31m-    off_t entry_offset = (off_t)(file->pos_in_parent * entry_size) + parent_offset;[m
+[32m+[m[32m    off_t entry_offset =[m
+[32m+[m[32m        (off_t)(file->pos_in_parent * entry_size) + parent_offset;[m
+     ssize_t written_bytes =[m
+         pwrite(parent->table->fd, file->dentry, entry_size, entry_offset);[m
+     if (written_bytes < entry_size) {[m
+[36m@@ -355,7 +356,6 @@[m [mvoid fat_file_dentry_add_child(fat_file parent, fat_file child) {[m
+     parent->dir.nentries++;[m
+ }[m
+ [m
+[31m-[m
+ /* Returns %true iff the given FAT on-disk directory entry is the special[m
+  * end-of-directory entry. */[m
+ static bool is_end_of_directory(const fat_dir_entry disk_dentry) {[m
+[36m@@ -378,7 +378,7 @@[m [mstatic bool ignore_dentry(const fat_dir_entry disk_dentry) {[m
+  * @dir can't be NULL, since root directory does not have a dentry.[m
+  */[m
+ static void parse_dir_entries_in_cluster(u8 *buffer, fat_dir_entry end_ptr,[m
+[31m-                                     fat_file dir, GList **elems) {[m
+[32m+[m[32m                                         fat_file dir, GList **elems) {[m
+     fat_dir_entry disk_dentry_ptr = NULL;[m
+     u32 dir_entries_processed = 0;[m
+     for (disk_dentry_ptr = (fat_dir_entry)buffer; disk_dentry_ptr <= end_ptr;[m
+[36m@@ -507,7 +507,7 @@[m [mvoid fat_file_truncate(fat_file file, off_t offset, fat_file parent) {[m
+     next_cluster = fat_table_get_next_cluster(file->table, last_cluster);[m
+     // Mark current cluster as the last one[m
+     int error = fat_table_set_next_cluster(file->table, last_cluster,[m
+[31m-                               FAT_CLUSTER_END_OF_CHAIN_MAX);[m
+[32m+[m[32m                                           FAT_CLUSTER_END_OF_CHAIN_MAX);[m
+     last_cluster = next_cluster;[m
+     if (error != 0) {[m
+         return;[m
+[36m@@ -516,7 +516,8 @@[m [mvoid fat_file_truncate(fat_file file, off_t offset, fat_file parent) {[m
+     while (fat_table_cluster_is_valid(last_cluster)) {[m
+         // If there was an error, we continue with the function.[m
+         next_cluster = fat_table_get_next_cluster(file->table, last_cluster);[m
+[31m-        error = fat_table_set_next_cluster(file->table, last_cluster, FAT_CLUSTER_FREE);[m
+[32m+[m[32m        error = fat_table_set_next_cluster(file->table, last_cluster,[m
+[32m+[m[32m                                           FAT_CLUSTER_FREE);[m
+         if (error != 0) {[m
+             return;[m
+         }[m
+[36m@@ -573,7 +574,8 @@[m [mstatic u32 next_or_new_cluster(fat_file file, u32 last_cluster) {[m
+             return 0;[m
+         }[m
+         error = fat_table_set_next_cluster(file->table, last_cluster, next);[m
+[31m-        error = fat_table_set_next_cluster(file->table, next, FAT_CLUSTER_END_OF_CHAIN_MAX);[m
+[32m+[m[32m        error = fat_table_set_next_cluster(file->table, next,[m
+[32m+[m[32m                                           FAT_CLUSTER_END_OF_CHAIN_MAX);[m
+         if (error != 0) {[m
+             return 0;[m
+         }[m
+[1mdiff --git a/fat_file.h b/fat_file.h[m
+[1mindex 947da3a..c5872b6 100644[m
+[1m--- a/fat_file.h[m
+[1m+++ b/fat_file.h[m
+[36m@@ -36,7 +36,6 @@[m [mstruct stat;[m
+ #define MAX_FILENAME (8 + 1 + 3 + 1)[m
+ #define MAX_PATH_LEN 4096 /* Copied from libfat */[m
+ [m
+[31m-[m
+ /********************* DATA STRUCTURES *********************/[m
+ [m
+ /* Format of a FAT directory entry on disk (32 bytes) */[m
+[36m@@ -59,7 +58,6 @@[m [mstruct fat_dir_entry_s {[m
+     le32 file_size;[m
+ } __attribute__((packed));[m
+ [m
+[31m-[m
+ /* Wrapper around a FAT directory entry that contains members used to put it in[m
+  * data structures, and to use it as a file handle */[m
+ struct fat_file_s {[m
+[36m@@ -98,10 +96,11 @@[m [mstruct fat_file_s {[m
+     u32 children_read : 1;[m
+ };[m
+ [m
+[31m-/* Inits a file without using a parent's direntry. Can be used to create root file.[m
+[31m- * TAD is owner of @filepath and should free it at destroy.[m
+[32m+[m[32m/* Inits a file without using a parent's direntry. Can be used to create root[m
+[32m+[m[32m * file. TAD is owner of @filepath and should free it at destroy.[m
+  */[m
+[31m-fat_file fat_file_init_orphan_dir(char *name, fat_table table, u32 start_cluster);[m
+[32m+[m[32mfat_file fat_file_init_orphan_dir(char *name, fat_table table,[m
+[32m+[m[32m                                  u32 start_cluster);[m
+ [m
+ /* Returns an new directory entry with default values.[m
+  * Caller is still owner of @filepath reference.[m
+[1mdiff --git a/fat_filename_util.c b/fat_filename_util.c[m
+[1mindex 09f3e17..6698fdf 100644[m
+[1m--- a/fat_filename_util.c[m
+[1m+++ b/fat_filename_util.c[m
+[36m@@ -123,16 +123,19 @@[m [mvoid filename_from_path(char *src_name_p, u8 *base, u8 *extension) {[m
+     if (dot) {[m
+         // Compute extension length (up to 3)[m
+         ext_len = strlen(dot + 1);[m
+[31m-        if (ext_len > 3) ext_len = 3;[m
+[32m+[m[32m        if (ext_len > 3)[m
+[32m+[m[32m            ext_len = 3;[m
+         memcpy(extension, dot + 1, ext_len);[m
+         // Compute base length[m
+         name_len = dot - src_name_p;[m
+[31m-        if (name_len > 8) name_len = 8;[m
+[32m+[m[32m        if (name_len > 8)[m
+[32m+[m[32m            name_len = 8;[m
+         memcpy(base, src_name_p, name_len);[m
+     } else {[m
+         // No dot, all goes to base[m
+         name_len = strlen(src_name_p);[m
+[31m-        if (name_len > 8) name_len = 8;[m
+[32m+[m[32m        if (name_len > 8)[m
+[32m+[m[32m            name_len = 8;[m
+         memcpy(base, src_name_p, name_len);[m
+     }[m
+ }[m
+[1mdiff --git a/fat_fuse_ops.c b/fat_fuse_ops.c[m
+[1mindex 3bad5c7..223250d 100644[m
+[1m--- a/fat_fuse_ops.c[m
+[1m+++ b/fat_fuse_ops.c[m
+[36m@@ -22,7 +22,6 @@[m
+ #include <sys/types.h>[m
+ #include <unistd.h>[m
+ [m
+[31m-[m
+ #define LOG_MESSAGE_SIZE 100[m
+ #define DATE_MESSAGE_SIZE 30[m
+ [m
+[36m@@ -60,7 +59,8 @@[m [mvoid fat_fuse_log_activity(const char *operation_type, fat_file file) {[m
+     }[m
+     // si no ponemos el directorio padre como último campo, el programa no anda[m
+     fat_tree_node root_node = fat_tree_node_search(vol->file_tree, "/");[m
+[31m-    fat_tree_node parent_node = fat_tree_node_search(vol->file_tree, BB_DIRNAME);[m
+[32m+[m[32m    fat_tree_node parent_node =[m
+[32m+[m[32m        fat_tree_node_search(vol->file_tree, BB_DIRNAME);[m
+     if (!parent_node)[m
+         return; // todavía no está integrado el /bb, no logueo[m
+ [m
+[36m@@ -71,7 +71,7 @@[m [mvoid fat_fuse_log_activity(const char *operation_type, fat_file file) {[m
+ [m
+     // si el directorio padre del log es null, se escribe desde root_dir, sino[m
+     // desde su directorio padre[m
+[31m-    if (parent_dir == NULL){[m
+[32m+[m[32m    if (parent_dir == NULL) {[m
+         fat_file_pwrite(log_file, buf, strlen(buf), off, root_dir);[m
+     } else {[m
+         fat_file_pwrite(log_file, buf, strlen(buf), off, parent_dir);[m
+[36m@@ -86,7 +86,8 @@[m [mvoid fat_fuse_log_activity(const char *operation_type, fat_file file) {[m
+  * This operation should be performed only once per directory, the first time[m
+  * readdir is called.[m
+  */[m
+[31m-static void fat_fuse_load_directory_children(fat_volume vol, fat_tree_node dir_node) {[m
+[32m+[m[32mstatic void fat_fuse_load_directory_children(fat_volume vol,[m
+[32m+[m[32m                                             fat_tree_node dir_node) {[m
+     fat_file dir = fat_tree_get_file(dir_node);[m
+     GList *children_list = fat_file_read_children(dir);[m
+     // Add children to tree. TODO handle duplicates[m
+[36m@@ -96,9 +97,9 @@[m [mstatic void fat_fuse_load_directory_children(fat_volume vol, fat_tree_node dir_n[m
+     }[m
+ }[m
+ [m
+[31m-[m
+ fat_volume fat_fuse_init(fat_volume vol) {[m
+[31m-    fat_file root_dir = fat_file_init_orphan_dir("/", vol->table, vol->root_dir_start_cluster);[m
+[32m+[m[32m    fat_file root_dir =[m
+[32m+[m[32m        fat_file_init_orphan_dir("/", vol->table, vol->root_dir_start_cluster);[m
+     vol->file_tree = fat_tree_init();[m
+     vol->file_tree = fat_tree_insert(vol->file_tree, NULL, root_dir);[m
+ [m
+[36m@@ -106,9 +107,9 @@[m [mfat_volume fat_fuse_init(fat_volume vol) {[m
+     fat_tree_node root_dir_node = fat_tree_node_search(vol->file_tree, "/");[m
+     fat_fuse_load_directory_children(vol, root_dir_node);[m
+ [m
+[31m-    //int rc = [m
+[32m+[m[32m    // int rc =[m
+     bb_init_log_dir(vol);[m
+[31m-    //if (rc != 0) DEBUG("[bb] Error al crear fs.log: %d", rc);    [m
+[32m+[m[32m    // if (rc != 0) DEBUG("[bb] Error al crear fs.log: %d", rc);[m
+     return vol;[m
+ }[m
+ [m
+[36m@@ -128,8 +129,10 @@[m [mstatic int fat_fuse_load_path(const char *path) {[m
+     size_t len = strlen(path);[m
+     char *prefix = calloc(len + 1, sizeof(char));[m
+     for (size_t i = 1; i <= len; i++) {[m
+[31m-        if (path[i] != '/') continue;[m
+[31m-        if (path[i] == '\0') break;  // End of path[m
+[32m+[m[32m        if (path[i] != '/')[m
+[32m+[m[32m            continue;[m
+[32m+[m[32m        if (path[i] == '\0')[m
+[32m+[m[32m            break; // End of path[m
+         // We found a path delimiter /, we take everything up to there[m
+         memcpy(prefix, path, i);[m
+         prefix[i] = '\0';[m
+[36m@@ -246,14 +249,16 @@[m [mint fat_fuse_readdir(const char *path, void *buf, fuse_fill_dir_t filler,[m
+         const char *name = (*child)->name;[m
+         const char *path = (*child)->filepath;[m
+ [m
+[31m-        if ( (name && strcmp(name, BB_LOG_FILE) == 0) || (path && strcmp(path, BB_LOG_FILE) == 0) ) {[m
+[31m-        child++;[m
+[31m-        continue;          // <- NO lo agrego a la lista para ls[m
+[32m+[m[32m        if ((name && strcmp(name, BB_LOG_FILE) == 0) ||[m
+[32m+[m[32m            (path && strcmp(path, BB_LOG_FILE) == 0)) {[m
+[32m+[m[32m            child++;[m
+[32m+[m[32m            continue; // <- NO lo agrego a la lista para ls[m
+         }[m
+ [m
+[31m-        if ( (name && strcmp(name, BB_DIRNAME) == 0) || (path && strcmp(path, BB_DIRNAME) == 0) ) {[m
+[31m-        child++;[m
+[31m-        continue;          // <- NO lo agrego a la lista para ls[m
+[32m+[m[32m        if ((name && strcmp(name, BB_DIRNAME) == 0) ||[m
+[32m+[m[32m            (path && strcmp(path, BB_DIRNAME) == 0)) {[m
+[32m+[m[32m            child++;[m
+[32m+[m[32m            continue; // <- NO lo agrego a la lista para ls[m
+         }[m
+ [m
+         error = (*filler)(buf, (*child)->name, NULL, 0);[m
+[36m@@ -275,7 +280,7 @@[m [mint fat_fuse_read(const char *path, char *buf, size_t size, off_t offset,[m
+     fat_file parent = fat_tree_get_parent(file_node);[m
+ [m
+     bytes_read = fat_file_pread(file, buf, size, offset, parent);[m
+[31m-    [m
+[32m+[m
+     fat_fuse_log_activity("read", file);[m
+ [m
+     return bytes_read;[m
+[1mdiff --git a/fat_table.c b/fat_table.c[m
+[1mindex 1d5344a..5e2d283 100644[m
+[1m--- a/fat_table.c[m
+[1m+++ b/fat_table.c[m
+[36m@@ -76,7 +76,7 @@[m [minline bool fat_table_is_cluster_used(fat_table table, u32 cluster) {[m
+ }[m
+ [m
+ int fat_table_set_next_cluster(fat_table table, u32 cur_cluster,[m
+[31m-                                u32 next_cluster) {[m
+[32m+[m[32m                               u32 next_cluster) {[m
+     le32 next_cluster_le32 = cpu_to_le32(next_cluster);[m
+     /* Write the disk fat table */[m
+     off_t entry_offset = (off_t)(cur_cluster * 4) + table->fat_offset;[m
+[36m@@ -114,7 +114,8 @@[m [mbool fat_table_cluster_is_bad_sector(u32 cluster) {[m
+ }[m
+ [m
+ bool fat_table_cluster_is_valid(u32 cluster) {[m
+[31m-    return !fat_table_cluster_is_EOC(cluster) && !fat_table_cluster_is_bad_sector(cluster);[m
+[32m+[m[32m    return !fat_table_cluster_is_EOC(cluster) &&[m
+[32m+[m[32m           !fat_table_cluster_is_bad_sector(cluster);[m
+ }[m
+ [m
+ void fat_table_print(fat_table table, u32 start_cluster, u32 end_cluster) {[m
+[36m@@ -123,9 +124,10 @@[m [mvoid fat_table_print(fat_table table, u32 start_cluster, u32 end_cluster) {[m
+         if (fat_table_cluster_is_EOC([m
+                 le32_to_cpu(((const le32 *)table->fat_map)[cur_cluster]))) {[m
+             printf("|[%u]EOC", cur_cluster);[m
+[31m-        } else if (fat_table_cluster_is_bad_sector([m
+[31m-                le32_to_cpu(((const le32 *)table->fat_map)[cur_cluster]) )) {[m
+[31m-            printf("|[%u]0x%x", cur_cluster, ((le32 *)table->fat_map)[cur_cluster]);[m
+[32m+[m[32m        } else if (fat_table_cluster_is_bad_sector(le32_to_cpu([m
+[32m+[m[32m                       ((const le32 *)table->fat_map)[cur_cluster]))) {[m
+[32m+[m[32m            printf("|[%u]0x%x", cur_cluster,[m
+[32m+[m[32m                   ((le32 *)table->fat_map)[cur_cluster]);[m
+         } else {[m
+             printf("|[%u]%u", cur_cluster,[m
+                    ((le32 *)table->fat_map)[cur_cluster]);[m
+[1mdiff --git a/fat_table.h b/fat_table.h[m
+[1mindex 98070d4..0fa5231 100644[m
+[1m--- a/fat_table.h[m
+[1m+++ b/fat_table.h[m
+[36m@@ -76,7 +76,7 @@[m [mbool fat_table_is_cluster_used(fat_table table, u32 cluster);[m
+  * If there is an error on the write operation, returns -1[m
+  */[m
+ int fat_table_set_next_cluster(fat_table table, u32 cur_cluster,[m
+[31m-                                u32 next_cluster);[m
+[32m+[m[32m                               u32 next_cluster);[m
+ [m
+ /* Gets the number of the cluster that's @offset bytes in the chain[m
+  * starting on @start_cluster.[m
+[1mdiff --git a/fat_util.h b/fat_util.h[m
+[1mindex 2f02aa9..a75f4c0 100644[m
+[1m--- a/fat_util.h[m
+[1m+++ b/fat_util.h[m
+[36m@@ -2,8 +2,8 @@[m
+ #define _FAT_UTIL_H[m
+ [m
+ #include "fat_types.h"[m
+[31m-#include <sys/types.h>[m
+ #include <assert.h>[m
+[32m+[m[32m#include <sys/types.h>[m
+ [m
+ #define min(a, b)               \[m
+     ({                          \[m
+[36m@@ -22,13 +22,13 @@[m
+ #ifndef NDEBUG[m
+ #include <errno.h>[m
+ #include <stdio.h>[m
+[31m-#define DEBUG(format, ...)                                             \[m
+[31m-    ({                                                                 \[m
+[31m-        int errno_save = errno;                                        \[m
+[32m+[m[32m#define DEBUG(format, ...)                                                   \[m
+[32m+[m[32m    ({                                                                       \[m
+[32m+[m[32m        int errno_save = errno;                                              \[m
+         fprintf(stderr, "DEBUG %s:%u %s(): ", __FILE__, __LINE__, __func__); \[m
+[31m-        fprintf(stderr, format, ##__VA_ARGS__);                        \[m
+[31m-        putc('\n', stderr);                                            \[m
+[31m-        errno = errno_save;                                            \[m
+[32m+[m[32m        fprintf(stderr, format, ##__VA_ARGS__);                              \[m
+[32m+[m[32m        putc('\n', stderr);                                                  \[m
+[32m+[m[32m        errno = errno_save;                                                  \[m
+     })[m
+ #else[m
+ #define DEBUG(format, ...)[m
+[1mdiff --git a/fat_volume.c b/fat_volume.c[m
+[1mindex 43561b0..dac412b 100644[m
+[1m--- a/fat_volume.c[m
+[1m+++ b/fat_volume.c[m
+[36m@@ -292,9 +292,7 @@[m [mstatic int map_fat(fat_volume vol, int fd, int mount_flags) {[m
+ }[m
+ [m
+ /* Retrieve the currently mounted FAT volume from the FUSE context. */[m
+[31m-fat_volume get_fat_volume() {[m
+[31m-    return fuse_get_context()->private_data;[m
+[31m-}[m
+[32m+[m[32mfat_volume get_fat_volume() { return fuse_get_context()->private_data; }[m
+ [m
+ fat_volume fat_volume_mount(const char *volume, int mount_flags) {[m
+     fat_volume vol = NULL;[m

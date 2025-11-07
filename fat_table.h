@@ -76,7 +76,7 @@ bool fat_table_is_cluster_used(fat_table table, u32 cluster);
  * If there is an error on the write operation, returns -1
  */
 int fat_table_set_next_cluster(fat_table table, u32 cur_cluster,
-                                u32 next_cluster);
+                               u32 next_cluster);
 
 /* Gets the number of the cluster that's @offset bytes in the chain
  * starting on @start_cluster.

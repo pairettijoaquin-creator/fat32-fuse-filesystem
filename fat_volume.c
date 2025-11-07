@@ -292,9 +292,7 @@ static int map_fat(fat_volume vol, int fd, int mount_flags) {
 }
 
 /* Retrieve the currently mounted FAT volume from the FUSE context. */
-fat_volume get_fat_volume() {
-    return fuse_get_context()->private_data;
-}
+fat_volume get_fat_volume() { return fuse_get_context()->private_data; }
 
 fat_volume fat_volume_mount(const char *volume, int mount_flags) {
     fat_volume vol = NULL;

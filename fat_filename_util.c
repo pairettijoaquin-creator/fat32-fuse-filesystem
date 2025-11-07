@@ -123,16 +123,19 @@ void filename_from_path(char *src_name_p, u8 *base, u8 *extension) {
     if (dot) {
         // Compute extension length (up to 3)
         ext_len = strlen(dot + 1);
-        if (ext_len > 3) ext_len = 3;
+        if (ext_len > 3)
+            ext_len = 3;
         memcpy(extension, dot + 1, ext_len);
         // Compute base length
         name_len = dot - src_name_p;
-        if (name_len > 8) name_len = 8;
+        if (name_len > 8)
+            name_len = 8;
         memcpy(base, src_name_p, name_len);
     } else {
         // No dot, all goes to base
         name_len = strlen(src_name_p);
-        if (name_len > 8) name_len = 8;
+        if (name_len > 8)
+            name_len = 8;
         memcpy(base, src_name_p, name_len);
     }
 }

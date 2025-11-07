@@ -14,12 +14,10 @@
 #include <time.h>
 #include <unistd.h>
 
-
 #include "fat_file.h"
 #include "fat_filename_util.h"
 #include "fat_table.h"
 #include "fat_util.h"
-
 
 /* Logging function to print a directory entry. Commented to avoid unused
  * function error.
@@ -119,7 +117,8 @@ static fat_file fat_file_init_empty(bool is_dir, char *filepath) {
     return new_file;
 }
 
-fat_file fat_file_init_orphan_dir(char *name, fat_table table, u32 start_cluster) {
+fat_file fat_file_init_orphan_dir(char *name, fat_table table,
+                                  u32 start_cluster) {
     fat_dir_entry orphan_entry =
         fat_file_init_direntry(true, strdup(name), start_cluster);
     if (orphan_entry == NULL) {
@@ -233,8 +232,8 @@ fat_file fat_file_init(fat_table table, bool is_dir, char *filepath) {
                    (char *)&(new_file->name));
     new_file->start_cluster = file_start_cluster(new_file->dentry);
 
-    int error = fat_table_set_next_cluster(
-        table, start_cluster, FAT_CLUSTER_END_OF_CHAIN_MAX);
+    int error = fat_table_set_next_cluster(table, start_cluster,
+                                           FAT_CLUSTER_END_OF_CHAIN_MAX);
     if (error != 0) {
         fat_file_destroy(new_file);
         return NULL;
@@ -318,10 +317,12 @@ static int write_dir_entry(fat_file parent, fat_file file) {
         DEBUG("The parent directory is full.");
         return -1;
     }
-    DEBUG("Writting dentry on directory %s, entry %u", parent->name, file->pos_in_parent);
+    DEBUG("Writting dentry on directory %s, entry %u", parent->name,
+          file->pos_in_parent);
 
     // Calculate the position of the file's directory entry
-    off_t entry_offset = (off_t)(file->pos_in_parent * entry_size) + parent_offset;
+    off_t entry_offset =
+        (off_t)(file->pos_in_parent * entry_size) + parent_offset;
     ssize_t written_bytes =
         pwrite(parent->table->fd, file->dentry, entry_size, entry_offset);
     if (written_bytes < entry_size) {
@@ -355,7 +356,6 @@ void fat_file_dentry_add_child(fat_file parent, fat_file child) {
     parent->dir.nentries++;
 }
 
-
 /* Returns %true iff the given FAT on-disk directory entry is the special
  * end-of-directory entry. */
 static bool is_end_of_directory(const fat_dir_entry disk_dentry) {
@@ -378,7 +378,7 @@ static bool ignore_dentry(const fat_dir_entry disk_dentry) {
  * @dir can't be NULL, since root directory does not have a dentry.
  */
 static void parse_dir_entries_in_cluster(u8 *buffer, fat_dir_entry end_ptr,
-                                     fat_file dir, GList **elems) {
+                                         fat_file dir, GList **elems) {
     fat_dir_entry disk_dentry_ptr = NULL;
     u32 dir_entries_processed = 0;
     for (disk_dentry_ptr = (fat_dir_entry)buffer; disk_dentry_ptr <= end_ptr;
@@ -507,7 +507,7 @@ void fat_file_truncate(fat_file file, off_t offset, fat_file parent) {
     next_cluster = fat_table_get_next_cluster(file->table, last_cluster);
     // Mark current cluster as the last one
     int error = fat_table_set_next_cluster(file->table, last_cluster,
-                               FAT_CLUSTER_END_OF_CHAIN_MAX);
+                                           FAT_CLUSTER_END_OF_CHAIN_MAX);
     last_cluster = next_cluster;
     if (error != 0) {
         return;
@@ -516,7 +516,8 @@ void fat_file_truncate(fat_file file, off_t offset, fat_file parent) {
     while (fat_table_cluster_is_valid(last_cluster)) {
         // If there was an error, we continue with the function.
         next_cluster = fat_table_get_next_cluster(file->table, last_cluster);
-        error = fat_table_set_next_cluster(file->table, last_cluster, FAT_CLUSTER_FREE);
+        error = fat_table_set_next_cluster(file->table, last_cluster,
+                                           FAT_CLUSTER_FREE);
         if (error != 0) {
             return;
         }
@@ -573,7 +574,8 @@ static u32 next_or_new_cluster(fat_file file, u32 last_cluster) {
             return 0;
         }
         error = fat_table_set_next_cluster(file->table, last_cluster, next);
-        error = fat_table_set_next_cluster(file->table, next, FAT_CLUSTER_END_OF_CHAIN_MAX);
+        error = fat_table_set_next_cluster(file->table, next,
+                                           FAT_CLUSTER_END_OF_CHAIN_MAX);
         if (error != 0) {
             return 0;
         }

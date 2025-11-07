@@ -22,7 +22,6 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-
 #define LOG_MESSAGE_SIZE 100
 #define DATE_MESSAGE_SIZE 30
 
@@ -60,7 +59,8 @@ void fat_fuse_log_activity(const char *operation_type, fat_file file) {
     }
     // si no ponemos el directorio padre como último campo, el programa no anda
     fat_tree_node root_node = fat_tree_node_search(vol->file_tree, "/");
-    fat_tree_node parent_node = fat_tree_node_search(vol->file_tree, BB_DIRNAME);
+    fat_tree_node parent_node =
+        fat_tree_node_search(vol->file_tree, BB_DIRNAME);
     if (!parent_node)
         return; // todavía no está integrado el /bb, no logueo
 
@@ -71,7 +71,7 @@ void fat_fuse_log_activity(const char *operation_type, fat_file file) {
 
     // si el directorio padre del log es null, se escribe desde root_dir, sino
     // desde su directorio padre
-    if (parent_dir == NULL){
+    if (parent_dir == NULL) {
         fat_file_pwrite(log_file, buf, strlen(buf), off, root_dir);
     } else {
         fat_file_pwrite(log_file, buf, strlen(buf), off, parent_dir);
@@ -86,7 +86,8 @@ void fat_fuse_log_activity(const char *operation_type, fat_file file) {
  * This operation should be performed only once per directory, the first time
  * readdir is called.
  */
-static void fat_fuse_load_directory_children(fat_volume vol, fat_tree_node dir_node) {
+static void fat_fuse_load_directory_children(fat_volume vol,
+                                             fat_tree_node dir_node) {
     fat_file dir = fat_tree_get_file(dir_node);
     GList *children_list = fat_file_read_children(dir);
     // Add children to tree. TODO handle duplicates
@@ -96,9 +97,9 @@ static void fat_fuse_load_directory_children(fat_volume vol, fat_tree_node dir_n
     }
 }
 
-
 fat_volume fat_fuse_init(fat_volume vol) {
-    fat_file root_dir = fat_file_init_orphan_dir("/", vol->table, vol->root_dir_start_cluster);
+    fat_file root_dir =
+        fat_file_init_orphan_dir("/", vol->table, vol->root_dir_start_cluster);
     vol->file_tree = fat_tree_init();
     vol->file_tree = fat_tree_insert(vol->file_tree, NULL, root_dir);
 
@@ -106,9 +107,9 @@ fat_volume fat_fuse_init(fat_volume vol) {
     fat_tree_node root_dir_node = fat_tree_node_search(vol->file_tree, "/");
     fat_fuse_load_directory_children(vol, root_dir_node);
 
-    //int rc = 
+    // int rc =
     bb_init_log_dir(vol);
-    //if (rc != 0) DEBUG("[bb] Error al crear fs.log: %d", rc);    
+    // if (rc != 0) DEBUG("[bb] Error al crear fs.log: %d", rc);
     return vol;
 }
 
@@ -128,8 +129,10 @@ static int fat_fuse_load_path(const char *path) {
     size_t len = strlen(path);
     char *prefix = calloc(len + 1, sizeof(char));
     for (size_t i = 1; i <= len; i++) {
-        if (path[i] != '/') continue;
-        if (path[i] == '\0') break;  // End of path
+        if (path[i] != '/')
+            continue;
+        if (path[i] == '\0')
+            break; // End of path
         // We found a path delimiter /, we take everything up to there
         memcpy(prefix, path, i);
         prefix[i] = '\0';
@@ -246,14 +249,16 @@ int fat_fuse_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
         const char *name = (*child)->name;
         const char *path = (*child)->filepath;
 
-        if ( (name && strcmp(name, BB_LOG_FILE) == 0) || (path && strcmp(path, BB_LOG_FILE) == 0) ) {
-        child++;
-        continue;          // <- NO lo agrego a la lista para ls
+        if ((name && strcmp(name, BB_LOG_FILE) == 0) ||
+            (path && strcmp(path, BB_LOG_FILE) == 0)) {
+            child++;
+            continue; // <- NO lo agrego a la lista para ls
         }
 
-        if ( (name && strcmp(name, BB_DIRNAME) == 0) || (path && strcmp(path, BB_DIRNAME) == 0) ) {
-        child++;
-        continue;          // <- NO lo agrego a la lista para ls
+        if ((name && strcmp(name, BB_DIRNAME) == 0) ||
+            (path && strcmp(path, BB_DIRNAME) == 0)) {
+            child++;
+            continue; // <- NO lo agrego a la lista para ls
         }
 
         error = (*filler)(buf, (*child)->name, NULL, 0);
@@ -275,7 +280,7 @@ int fat_fuse_read(const char *path, char *buf, size_t size, off_t offset,
     fat_file parent = fat_tree_get_parent(file_node);
 
     bytes_read = fat_file_pread(file, buf, size, offset, parent);
-    
+
     fat_fuse_log_activity("read", file);
 
     return bytes_read;

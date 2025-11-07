@@ -2,8 +2,8 @@
 #define _FAT_UTIL_H
 
 #include "fat_types.h"
-#include <sys/types.h>
 #include <assert.h>
+#include <sys/types.h>
 
 #define min(a, b)               \
     ({                          \
@@ -22,13 +22,13 @@
 #ifndef NDEBUG
 #include <errno.h>
 #include <stdio.h>
-#define DEBUG(format, ...)                                             \
-    ({                                                                 \
-        int errno_save = errno;                                        \
+#define DEBUG(format, ...)                                                   \
+    ({                                                                       \
+        int errno_save = errno;                                              \
         fprintf(stderr, "DEBUG %s:%u %s(): ", __FILE__, __LINE__, __func__); \
-        fprintf(stderr, format, ##__VA_ARGS__);                        \
-        putc('\n', stderr);                                            \
-        errno = errno_save;                                            \
+        fprintf(stderr, format, ##__VA_ARGS__);                              \
+        putc('\n', stderr);                                                  \
+        errno = errno_save;                                                  \
     })
 #else
 #define DEBUG(format, ...)
