@@ -107,7 +107,7 @@ int bb_create_orphan_directory(fat_volume vol, u32 *out_cluster) {
 int bb_create_bb_directory_in_cluster(fat_volume vol, u32 cluster) {
 
     // Construir el fat_file del directorio huérfano en ese cluster
-    // dir /bb con dentr fs.log
+    // dir /bb con dentry fs.log
     fat_file bb_dir = fat_file_init_orphan_dir(BB_DIRNAME, vol->table, cluster);
 
     // Crear el archivo fs.log
@@ -122,6 +122,12 @@ int bb_create_bb_directory_in_cluster(fat_volume vol, u32 cluster) {
 int bb_init_log_dir(fat_volume vol) {
     // Busco cluster huérfano
     u32 bb_cluster = search_bb_orphan_dir_cluster(vol);
+
+    // si existe en el arbol no hago nada
+    if (fat_tree_node_search(vol->file_tree, BB_DIRNAME)) {
+        DEBUG("bb_init_log_dir(): /bb ya montado, no hago nada\n");
+        return 0;
+    }
 
     // Si no existe, crearlo
     if (!bb_cluster) {
