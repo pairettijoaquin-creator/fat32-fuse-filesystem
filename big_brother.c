@@ -106,8 +106,7 @@ int bb_create_orphan_directory(fat_volume vol, u32 *out_cluster) {
 
 int bb_create_bb_directory_in_cluster(fat_volume vol, u32 cluster) {
 
-    // Construir el fat_file del directorio huérfano en ese cluster
-    // dir /bb con dentry fs.log
+    // Construir el fat_file del directorio /bb con dentry fs.log
     fat_file bb_dir = fat_file_init_orphan_dir(BB_DIRNAME, vol->table, cluster);
 
     // Crear el archivo fs.log
@@ -116,6 +115,7 @@ int bb_create_bb_directory_in_cluster(fat_volume vol, u32 cluster) {
     // meter fs.log en bb
     fat_file_dentry_add_child(bb_dir, log_file);
 
+    fat_file_destroy(bb_dir);
     return 0;
 }
 
@@ -132,6 +132,7 @@ int bb_init_log_dir(fat_volume vol) {
     // Si no existe, crearlo
     if (!bb_cluster) {
         bb_create_orphan_directory(vol, &bb_cluster);
+        DEBUG("directorio huerfano no encontrado, creandolo...\n");
     }
 
     // Integrar
