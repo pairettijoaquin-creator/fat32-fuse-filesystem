@@ -436,7 +436,7 @@ int fat_fuse_unlink(const char *path) {
         return -errno;
     }
     parent = fat_tree_get_parent(file_node);
-
+    fat_fuse_log_activity("delete", file);
     fat_file_delete(file,
                     parent); // libero todos los clusters y actualizo dentry
 
@@ -464,6 +464,7 @@ int fat_fuse_rmdir(const char *path) {
     }
 
     parent = fat_tree_get_parent(file_node);
+    fat_fuse_log_activity("delete", file);
     fat_file_delete(file, parent);
     fat_tree_delete(vol->file_tree, path); // se elimina del arbol
     return -errno;
