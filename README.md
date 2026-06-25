@@ -1,205 +1,157 @@
-# FAT FUSE Censurado
-FaMAFyC - Sistemas Operativos
+# BigBrother FS — A FAT32 Filesystem in Userspace (FUSE)
 
+## Overview
 
-## Estructura del repositorio
+FUSE (Filesystem in Userspace) is a Linux kernel interface that lets a process implement a full filesystem without kernel code. The kernel routes VFS calls (open, read, write, unlink…) to a userspace daemon via the `/dev/fuse` device. This approach makes development and debugging far simpler than a kernel module: crashes don't bring down the system, standard debuggers work, and the filesystem can be developed and tested without rebooting.
 
-Fuse, la librería que nos permite crear filesystems desde el espacio de usuario,
-es lo suficientemente flexible como para permitir cualquier tipo de
-funcionalidad, mientras que se implemente las operaciones requeridas en
-la estructura `fuse_operations`. Para entender qué hace el sistema de archivo,
-deben comenzar por enteder esta estructura.
+This project extends a FAT32 FUSE driver with two new capabilities: transparent activity logging and file/directory deletion. Every read, write, and delete on the mounted volume is silently appended to a hidden log file — invisible to users browsing the filesystem, and invisible to any other tool that mounts the same FAT image.
 
-Cuando se monta el sistema de archivo, se invocan a las funciones del archivo
-`fat_fuse.c`, que creará un nuevo `fat_volume` a partir de la información de la
-imagen. Durante este proceso, al leer la tabla FAT, el sistema construye el
-árbol de directorios en un TAD `fat_tree`. Luego, se llama a la función
-`fuse_main`, que efectivamente monta el nuevo sistema de archivos.
+## Features
 
-Una vez que el sistema está corriendo, cada vez que se invoca una llamada a
-sistema que involucra el filesytem, fuse llama a las funciones implementadas en
-`fat_fuse_ops.c`. En estas
-funciones sólo se implementa la lógica de alto nivel del filesystem que asegura
-la consistencia de directorios y archivos. Las operaciones de lectura y
-escritura de bajo nivel están implementadas en `fat_file.c`.
+- **Hidden activity logging** — reads, writes, and deletes are logged with a timestamp, username, filepath, and operation type. Log entries survive unmount/remount cycles because they are persisted to the disk image.
+- **Orphan-cluster steganography** — the log directory (`/bb`) and its log file (`fs.log`) are stored in a FAT cluster marked as `BAD_SECTOR` (`0x0FFFFFF7`). Standard FAT tools (fsck, Windows Explorer, macOS Finder) skip bad-sector clusters entirely; the log is only accessible through this driver.
+- **Hidden from `ls`** — even within our own FUSE mount, the `/bb` directory and `/bb/fs.log` are excluded from `readdir` output, so they don't appear in normal directory listings.
+- **`unlink` and `rmdir` support** — files and empty directories can be deleted. All clusters in the chain are freed in the FAT table and the directory entry is marked with `0xE5` (the FAT deletion sentinel), consistent with the on-disk format.
 
-Toda esta información es guardada en estructuras en memoria mientras el
-filesystem está corriendo, y se destruyen cuando el proceso termina o cuando se
-desmonta el sistema de archivos. Por ello, al implementar las operaciones de
-escritura, debemos **mantener la consistencia entre la información en memoria y
-la información en la imagen**.
+## Architecture
 
-Otras limitaciones del sistema son:
- * Sólo tiene soporte para FAT32
- * Sólo acepta nombres de 8 caracteres más una extensión de 3 caracteres. (No
-  tiene soporte para VFAT).
- * Sólo soporta un único hilo.
+| File | Responsibility |
+|---|---|
+| `fat_fuse.c` | Entry point. Defines the `fuse_operations` dispatch table and calls `fuse_main`. |
+| `fat_fuse_ops.c` | FUSE operation implementations (`read`, `write`, `readdir`, `unlink`, `rmdir`, etc.) and the `fat_fuse_log_activity()` function that writes to the hidden log. |
+| `fat_volume.c` | Mounts the FAT image: reads the BIOS Parameter Block and boot sector, memory-maps the FAT table, and constructs the root `fat_tree`. |
+| `fat_table.c` | FAT table abstraction — cluster chain traversal, free cluster allocation, marking clusters as EOC / free / bad-sector, and reading/writing entries atomically to disk and the in-memory map. |
+| `fat_file.c` | File and directory abstraction — cluster-aware `pread`/`pwrite`, directory entry serialization, `fat_file_delete` (cluster chain freeing + `0xE5` dentry mark). |
+| `fat_fs_tree.c` | In-memory directory tree: a hybrid BST + linked-list structure that supports O(log n) path lookup and linear sibling traversal. |
+| `hierarchy_tree.c` | Generic tree implementation used internally by `fat_fs_tree`. |
+| `fat_filename_util.c` | 8.3 filename parsing and construction. |
+| `big_brother.c` | Hidden logging module: orphan-cluster creation and discovery, log directory initialization, and `fs.log` file creation within the orphan cluster. |
 
-## Compilar y ejecutar
+## Design Decisions
 
-Para poder correr la implementación, deben instalar libfuse-dev glib y check.
+### The Orphan Cluster Technique
 
-      $ sudo apt-get install libfuse-dev
+The core of the logging system relies on a FAT property: the `BAD_SECTOR` marker (`0x0FFFFFF7`). When FAT tools scan a volume, they skip any cluster whose FAT entry is `0x0FFFFFF7`, treating it as physically bad storage. We exploit this to hide an entire directory.
 
-En caso de tener MACOs, se puede utilizar macFUSE. Instalar siguiendo las
-instrucciones de la [documentación oficial](https://github.com/macfuse/macfuse/wiki/Getting-Started)
+On first mount, `bb_init_log_dir()` checks whether an orphan cluster already exists on the image:
 
-Luego, pueden correr todo con:
+```c
+// big_brother.c
+u32 search_bb_orphan_dir_cluster(fat_volume vol) {
+    const u32 MAX_SCAN = 10000;
+    for (u32 c = 3; c < MAX_SCAN; ++c) {
+        if (!fat_table_cluster_is_bad_sector(c)) continue;
+        if (bb_verify_orphan_directory(vol, c))   return c;
+    }
+    return 0;
+}
+```
 
-      $ cd fat-fuse
-      $ make
-      $ mkdir mnt
-      $ ./fat-fuse path/to/fsfat.img ./mnt
+This scans the FAT looking for any cluster marked as bad-sector that also contains a directory entry for `fs.log` — our signature. If found, the cluster is re-adopted into the in-memory tree as `/bb`. If not found (first ever mount of a fresh image), `bb_create_orphan_directory()` grabs a free cluster, sets its FAT entry to `FAT_CLUSTER_BAD_SECTOR`, and writes the `/bb` directory structure and a `fs.log` dentry into that cluster's data area.
 
-Para desmontar el sistema, correr:
-      $ fusermount -u ./mnt
+From that point on, the cluster is a live, writable directory — accessed normally through our driver — but completely invisible to any other FAT implementation.
 
-Si el programa falla inesperadamente, el sistema de archivos puede no
-desmontarse correctamente. En ese caso, es necesario desmontarlo manualmente
-usando los comandos nativos del sistema operativo.
+### Hiding from Our Own `ls`
 
-### Tests
+Even within the FUSE mount, `/bb` must not appear in directory listings. We filter it in `fat_fuse_readdir()`:
 
-Existen varios tipos de tests disponibles, pero no se asegura su cobertura 100%.
+```c
+// fat_fuse_ops.c
+if ((name && strcmp(name, BB_DIRNAME) == 0) ||
+    (path && strcmp(path, BB_DIRNAME) == 0)) {
+    child++;
+    continue;
+}
+```
 
-Para correr test funcionales de las estructuras de datos:
+The same check runs for `BB_LOG_FILE`. The file remains accessible by absolute path (`cat /mnt/bb/fs.log`) but is invisible to `ls`.
+
+### Log Format
+
+Each log entry written by `fat_fuse_log_activity()` has the form:
+
+```
+DD-MM-YYYY HH:MM\tUSER\tFILEPATH\tOPERATION\n
+```
+
+Recursion is prevented by checking `bb_is_log_filepath()` at the top of `fat_fuse_log_activity()` — writes to `fs.log` itself don't trigger further log writes.
+
+### `unlink` and `rmdir`
+
+`fat_file_delete()` walks the entire cluster chain starting from `file->start_cluster`, setting each entry to `FAT_CLUSTER_FREE` in both the in-memory FAT map and on disk. It then sets `dentry->base_name[0] = 0xE5` and persists the updated directory entry to the parent's cluster via `write_dir_entry()`. After disk and in-memory state are consistent, `fat_tree_delete()` removes the node from the in-memory tree.
+
+## Our Contribution
+
+Based on the diff between `v0-skeleton` and `v1.0`, we implemented:
+
+- **`big_brother.c`** — written almost entirely from scratch. The skeleton provided only three stub predicate functions (`bb_is_log_file_dentry`, `bb_is_log_filepath`, `bb_is_log_dirpath`) and commented-out function signatures as hints. We implemented: `bb_create_new_log_files`, `bb_init_log_dir`, `bb_create_orphan_directory`, `bb_create_bb_directory_in_cluster`, `search_bb_orphan_dir_cluster`, and `bb_verify_orphan_directory`.
+- **`fat_fuse_ops.c`** — uncommented and implemented `fat_fuse_log_activity()` (the skeleton had it fully commented out), wired `bb_init_log_dir()` into `fat_fuse_init()`, added the hide-from-readdir filter in `fat_fuse_readdir()`, hooked `fat_fuse_log_activity()` into `fat_fuse_read()`, `fat_fuse_write()`, and the new deletion ops, and implemented `fat_fuse_unlink()` and `fat_fuse_rmdir()` from scratch.
+- **`fat_file.c`** — implemented `fat_file_delete()` (absent from the skeleton), fixed a null-parent guard in `fat_file_pread()`, and corrected the `nentries` tracking order in `parse_dir_entries_in_cluster()`.
+- **`fat_fuse.c`** — registered `.unlink` and `.rmdir` in the `fuse_operations` struct.
+
+## Build & Run
+
+**Dependencies:**
+
 ```bash
+sudo apt-get install libfuse-dev libglib2.0-dev
+```
+
+**Build:**
+
+```bash
+make
+```
+
+**Mount a FAT32 image:**
+
+```bash
+mkdir mnt
+./fat-fuse path/to/image.img ./mnt
+```
+
+**Unmount:**
+
+```bash
+fusermount -u ./mnt
+```
+
+**Run in foreground (useful for debugging):**
+
+```bash
+./fat-fuse -f path/to/image.img ./mnt
+```
+
+**Create a test FAT32 image from scratch:**
+
+```bash
+dd if=/dev/zero of=test.img count=35 bs=1M
+mkfs.vfat -F 32 test.img
+```
+
+**Run tests:**
+
+```bash
+# Data structure unit tests
 make test-ht
 make test-ft
+
+# Filesystem integration tests
+bash tests/test_fs.sh ./mnt path/to/image.img
+
+# Logging system tests
+bash tests/test_logging.sh ./mnt path/to/image.img
 ```
 
-Para correr test funcionales del sistema de archivos:
-```bash
-bash tests/test_fs.sh <punto de montaje> <path a imagen>
-```
+## Known Limitations
 
-Para correr test funcionales del sistema de vigilancia:
-```bash
-bash tests/test_logging.sh <punto de montaje> <path a imagen>
-```
+- FAT32 only; no VFAT / long filename support (8.3 names only).
+- Single-threaded (FUSE `-s` flag).
+- Directory clusters are not extended when full (no second cluster for a directory with many entries).
+- Filenames longer than 8 characters are silently truncated, causing a subsequent lookup failure.
 
+## Course Context
 
-### Crear y montar una imagen de prueba (linux)
-
-[Original
-source](http://fejlesztek.hu/create-a-fat-file-system-image-on-linux/)
-
-Para crear una imagen vacía en formato FAT32, primero crean un archivo file.img
-con 35MB de "zeros" adentro (para FAT32 el mínimo de tamaño de un archivo son
-alrededor de 33 MB):
-
-    $ dd if=/dev/zero of=file.img count=35 bs=1M
-
-Luego continuamos formateando la imagen con el formato correcto:
-
-    $ mkfs.vfat -F 32 -v ./file.img
-
-Luego, para montar la imagen y poder agregar cosas necesitamos usar la función
-mount del sistema y dar permisos de escritura para todos los usuario al punto
-de montaje (lo cual requiere permisos de sudo). Primero, creamos el directorio
-en el cual vamos a ver los archivos montados.
-
-    $ mkdir mnt
-
-El siguiente comando monta nuestra imagen file.img en el directorio mnt, y
-concede todos los permisos.
-
-    $ sudo mount -t vfat file.img mnt/ -o umask=000
-
-Agregamos algo a la imagen:
-
-    $ echo "Hello, this is a file" > mnt/test_file
-
-Por último, tenemos que desmontar la imagen:
-
-    $ sudo umount mnt/
-
-Si volvemos a montar la imagen, podremos ver nuevamente el archivo test_file.
-
-### Módulos
-
-**fat_fuse.c**
-Contiene la función main, y se encarga de llamar a fuse y montar el volúmen.
-
-**fat_volume.c**
-Contiene las funciones que permiten montar el sistema de archivos. Esta
-operación involucra abrir un directorio de montaje con los permisos
-correspondientes y leer los componentes del sistema de archivos FAT.
-Entre ellos:
- - Parámetros de la BIOS
- - Sector de boot
- - Múltiples copias de la FAT (File Allocation Table)
-También inicializa la estructura de datos `fat_tree` que representa el árbol
-de directorios con el directorio raíz.
-
-Esta información se almacena en la estructura de datos `fat_volume`.
-
-**fat_fuse_ops.c**
-Contiene las operaciones que implementan el comportamiento de las distintas llamadas a sistema relacionadas al sistema de archivos.
-
-**fat_fs_tree.c**
-Define el TAD `fat_tree` que abstrae el árbol de directorios.
-Internamente, `fat_tree` utiliza un `h_tree` cuyos datos son de tipo `fat_file`.
-`fat_tree` hace de interfaz entre el `h_tree`, que es un árbol genérico, y
-`fat_fuse_ops`, manejando las funciones particulares de `fat_file`.
-Esta estructura es una combinación de
-árbol de búsqueda binario y listas enlazadas. Esto permite realizar búsquedas
-por nombre de archivo en tiempo logaritmico, y al mismo tiempo poder recorrer
-fácilmente los archivos de un directorio, y el path completo de un archivo
-(directorios "ancestros").
-
-**fat_file.c**
-Define el TAD `fat_tree` que abstrae la información y las funciones necesarias para manipular archivos. Tiene una copia de la entrada de directorio leída del cluster de datos de su directorio padre.
-
-**fat_table.c**
-Define el TAD `fat_table`, que abstrae la lógica de las cadenas de clusters y las operaciones de escritura/lectura de la tabla FAT.
-
-El resto de los archivos contienen funciones y estructuras de datos auxiliares.
-
-#### Debuggeando el código
-
-Fuse puede correrse tanto en background como en foreground. Si está en
-background, al llamarse a la función `fuse_main` en `fat_fuse.c`, se pasa el
-control de ejecución a la librería y se redirige en `stderr` y el `stdout`. Al
-llamar a `fusermount` el control retorna a nuestra aplicación (que ya está
-corriendo como daemon) y se desmonta el sistema.
-
-Para facilitar el debugging, si llamamos a `fuse_main` con la opción `-f`,
-podemos correr fuse en foreground y ver los prints que realizamos desde el
-código.
-
-Además de ello, el sistema cuenta con un macro DEBUG que puede utilizarse para
-imprimir mensajes opcionales. Para desactivar estos mensajes, tienen que
-compilar con el flag `-DNDEBUG`.
-
-Para un nivel todavía mayor de debugging, pueden correr el código con `-d` y
-mostrará los mensajes provenientes de Fuse.
-
-
-#### Estilo de código con clang-format
-
-https://www.electronjs.org/docs/development/clang-format
-
-Después de agregar todos los cambios, antes de hacer un commit:
-
-    $ git-clang-format *.c *.h
-
-Y finalmente re-agregan los archivos que hayan sido cambiados. Con `git diff` pueden ver los cambios realizados por clang.
-
-
-## Errores y cosas que faltan
-
- * La hora de los directorios y archivos creados sale mal.
- * Al crear archivos, si el cluster de datos del directorio se llena de entradas
-   se devuelve un error. Es necesario implementar la lógica para buscar un
-   nuevo cluster de datos.
- * Hay un error al intentar crear archivos o directorios con más de 8  caracteres. El directorio/archivo es creado con el nombre truncado a 8  caracteres. Luego FUSE trata de buscar el nuevo directorio/archivo con el nombre original y finalmente devuelve que un error, ya que no existe.
- * No hay soporte para otros tipos de archivos que no sean archivos o directorios.
- * No controlamos que no existan ciclos de subdirectorios, ni que los paths no tengan más de 4096 caracteres (segmentation fault).
-
-### Notas adicionales (del repositorio original de fat-fuse)
- * The file allocation table is mapped into memory with mmap(). Other data in  the filesystem, such as cluster data, are read with ().
- * Whenever the child of a directory is needed, all children are read at the  same time and inserted into a balanced binary tree of that directory's  children, sorted by name (including extension, if present). The children of  a directory are freed at a later time if they are no longer in use and the  number of allocated files has exceeded a soft limit.
- * Whenever a file with no current open file descriptors is opened, a table is  allocated to map cluster indices of that file to actual clusters. When a  read at a given offset is requested, all previous entries in the table up  until the entry needed to complete the read are read from the FAT. When a  file is closed for the last time, its table of clusters is freed.
- * The filesystem code is not thread-safe, so concurrent filesystem operations  will be serialized.
- * The filesystem code does not try to detect cyclic directory structures (which  are possible in FAT). It will just recurse indefinitely.
+Operating Systems — FaMAF, Universidad Nacional de Córdoba  
+Lab 3: BigBrother FS  
+Team: 4 members
